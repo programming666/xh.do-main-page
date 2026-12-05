@@ -18,7 +18,9 @@ export type MediaPalette = AdaptivePalette & { theme: "light" | "dark" };
 export type TechBackgroundProps = {
   presentation?: "panel" | "page";
   adaptiveColors?: boolean;
-  onPaletteChange?: (palette: MediaPalette | null) => void;
+  // `theme` is always passed so the consumer can cache the sample per theme
+  // instead of throwing it away when the other theme becomes active.
+  onPaletteChange?: (palette: MediaPalette | null, theme: "light" | "dark") => void;
   mediaType: "image" | "video";
   mediaUrl?: string | null;
   mediaItems?: string[];
@@ -49,9 +51,10 @@ export type TechBackgroundProps = {
   inlineDarkFirst?: string | null;
 };
 
-// Cross-fade duration when the user toggles light/dark. Slow enough to feel
-// intentional, fast enough to not block reading.
-const THEME_CROSSFADE_MS = 700;
+// Cross-fade duration when the user toggles light/dark. Lives in CSS
+// (`--hero-theme-fade`, see globals.css) so the mobile override shortens it
+// without a JS breakpoint read at render time.
+const THEME_FADE = "var(--hero-theme-fade)";
 
 // Hero root carries this so the crop layers can size themselves with
 // container-query units (see the `.hero-crop-layer` rules in globals.css).
@@ -124,6 +127,13 @@ interface SlideStackProps {
   layerFor: (url: string) => HeroLayer;
   firstLowOverride?: string | null;
   hdEnabled?: boolean;
+  // Page presentation hands the crossfade to CSS (`html.dark`), so the stack
+  // that should be visible on the first paint is already the right one: the
+  // static HTML always renders the dark stack on top, and the pre-paint boot
+  // script flips <html> before the first frame. With a JS-driven opacity a
+  // light-mode visitor painted the dark hero until hydration, then crossfaded
+  // — the load-time flash.
+  cssTheme?: "light" | "dark" | null;
 }
 
 interface ProgressiveBackgroundProps {
@@ -192,15 +202,28 @@ function ProgressiveBackground({
 }
 
 
-function SlideStack({ slides, activeIndex, active, layerFor, firstLowOverride, hdEnabled = true }: SlideStackProps) {
+function SlideStack({
+  slides,
+  activeIndex,
+  active,
+  layerFor,
+  firstLowOverride,
+  hdEnabled = true,
+  cssTheme = null,
+}: SlideStackProps) {
   const visibleIndex = slides.length ? activeIndex % slides.length : 0;
   return (
     <div
-      className="absolute inset-0"
-      style={{
-        opacity: active ? 1 : 0,
-        transition: `opacity ${THEME_CROSSFADE_MS}ms cubic-bezier(0.4, 0, 0.2, 1)`
-      }}
+      className={`absolute inset-0${cssTheme ? " hero-theme-stack" : ""}`}
+      data-theme={cssTheme ?? undefined}
+      style={
+        cssTheme
+          ? undefined
+          : {
+              opacity: active ? 1 : 0,
+              transition: `opacity ${THEME_FADE} cubic-bezier(0.4, 0, 0.2, 1)`,
+            }
+      }
     >
       {slides.map((item, index) => (
         <ProgressiveBackground
@@ -209,7 +232,11 @@ function SlideStack({ slides, activeIndex, active, layerFor, firstLowOverride, h
           lowOverride={index === 0 ? firstLowOverride : null}
           visible={index === visibleIndex}
           layer={layerFor(item)}
-          enableHd={hdEnabled}
+          // HD only for the visible stack. Both stacks stay mounted for the
+          // crossfade, so enabling HD on both downloaded and decoded two
+          // full-resolution hero images on a phone (the low layer already
+          // covers the inactive one).
+          enableHd={hdEnabled && active}
         />
       ))}
     </div>
@@ -406,7 +433,7 @@ export function TechBackground({
   const palette = useImagePalette(adaptiveColors ? sampleUrl ?? null : null, sampleCrop);
   useEffect(() => {
     if (palette === undefined) return;
-    onPaletteChange?.(palette ? { ...palette, theme: isLight ? "light" : "dark" } : null);
+    onPaletteChange?.(palette ? { ...palette, theme: isLight ? "light" : "dark" } : null, isLight ? "light" : "dark");
   }, [palette, isLight, onPaletteChange]);
 
 
@@ -446,6 +473,7 @@ export function TechBackground({
               layerFor={layerFor}
               firstLowOverride={inlineDarkFirst}
               hdEnabled={hdEnabled}
+              cssTheme={presentation === "page" ? "dark" : null}
             />
             <SlideStack
               slides={lightStack}
@@ -453,6 +481,7 @@ export function TechBackground({
               active={isLight}
               layerFor={layerFor}
               hdEnabled={hdEnabled}
+              cssTheme={presentation === "page" ? "light" : null}
             />
           </>
         )
@@ -467,7 +496,7 @@ export function TechBackground({
         style={{
           background: darkOverlayBackground,
           opacity: isLight ? 0 : 1,
-          transition: `opacity ${THEME_CROSSFADE_MS}ms cubic-bezier(0.4, 0, 0.2, 1)`,
+          transition: `opacity ${THEME_FADE} cubic-bezier(0.4, 0, 0.2, 1)`,
         }}
       />
       <div
@@ -475,7 +504,7 @@ export function TechBackground({
         style={{
           background: lightOverlayBackground,
           opacity: isLight ? 1 : 0,
-          transition: `opacity ${THEME_CROSSFADE_MS}ms cubic-bezier(0.4, 0, 0.2, 1)`,
+          transition: `opacity ${THEME_FADE} cubic-bezier(0.4, 0, 0.2, 1)`,
         }}
       />
 

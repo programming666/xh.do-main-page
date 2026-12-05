@@ -17,6 +17,11 @@
   --grid-line: rgba(18, 151, 255, 0.08);
   --body-tint-1: rgba(18, 151, 255, 0.18);
   --body-tint-2: rgba(123, 97, 255, 0.12);
+  /* Theme-switch choreography. Declared as custom properties so the mobile
+     override below can shorten every fade in one place (JS reads none of
+     these; the hero crossfade consumes --hero-theme-fade directly). */
+  --theme-fade: 600ms;
+  --hero-theme-fade: 700ms;
 }
 
 .dark {
@@ -50,6 +55,26 @@
 
 html {
   scroll-behavior: smooth;
+  /* Paint the document canvas with the themed background.
+     Without this the canvas keeps the UA colour implied by `color-scheme`, so
+     flipping the scheme repaints the overscroll / rubber-band area (and any
+     frame the compositor draws before the next content paint) instantly from
+     white to black — on a phone that snap is the visible "flash" during a
+     theme switch. With an explicit canvas colour the base layer fades with
+     --background like everything else. */
+  background-color: var(--background);
+}
+
+/* `color-scheme` drives native chrome (scrollbars, form controls). It used to
+   be written from JS on every toggle, which forced a second style recalc +
+   repaint of the browser UI in a separate frame; declaring it here means one
+   class flip on <html> changes class, variables and scheme in a single commit. */
+html {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
 }
 
 /* Global theme-transition: every element interpolates color-related
@@ -72,12 +97,36 @@ html {
   *::before,
   *::after {
     transition:
-      background-color 600ms ease,
-      color 600ms ease,
-      border-color 600ms ease,
-      fill 600ms ease,
-      stroke 600ms ease,
-      box-shadow 600ms ease;
+      background-color var(--theme-fade) ease,
+      color var(--theme-fade) ease,
+      border-color var(--theme-fade) ease,
+      fill var(--theme-fade) ease,
+      stroke var(--theme-fade) ease,
+      box-shadow var(--theme-fade) ease;
+  }
+}
+
+/*
+ * Phones repaint every layer on a theme switch: the fixed hero scene, the
+ * body tint and a couple of `backdrop-filter` panels all have to be
+ * re-rasterised at once. Running six properties for 600ms on every element
+ * there reads as stutter/"flicker" rather than a fade, so the mobile switch is
+ * shorter and drops the three properties that dominate rasterisation cost
+ * (no pointer device, so no hover shadows or SVG hover fills are in play).
+ */
+@media (max-width: 800px) {
+  :root {
+    --theme-fade: 240ms;
+    --hero-theme-fade: 320ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition:
+      background-color var(--theme-fade) ease,
+      color var(--theme-fade) ease,
+      border-color var(--theme-fade) ease;
   }
 }
 
@@ -99,7 +148,7 @@ body::before {
   background:
     radial-gradient(circle at top left, var(--body-tint-1), transparent 30%),
     radial-gradient(circle at top right, var(--body-tint-2), transparent 28%);
-  transition: background 600ms ease;
+  transition: background var(--theme-fade) ease;
 }
 
 @layer base {
@@ -242,4 +291,30 @@ option {
       calc((var(--hero-crop-x) + var(--hero-crop-w) / 2) * 100cqw / var(--hero-crop-w))
       calc((var(--hero-crop-y) + var(--hero-crop-h) / 2) * 100cqh / var(--hero-crop-h));
   }
+}
+
+/* Which hero stack is visible is decided by CSS, not by JS state.
+   The static HTML renders the dark stack last, so it sits on top; the pre-paint
+   boot script sets `html.dark` before the first frame. That makes the first
+   paint correct for light-mode visitors too — previously the opacity came from
+   `resolvedTheme`, whose SSR default is "dark", so a light visitor painted the
+   dark hero for as long as hydration took and then crossfaded away. */
+.hero-theme-stack {
+  transition: opacity var(--hero-theme-fade) cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.hero-theme-stack[data-theme="light"] {
+  opacity: 1;
+}
+
+.hero-theme-stack[data-theme="dark"] {
+  opacity: 0;
+}
+
+html.dark .hero-theme-stack[data-theme="light"] {
+  opacity: 0;
+}
+
+html.dark .hero-theme-stack[data-theme="dark"] {
+  opacity: 1;
 }

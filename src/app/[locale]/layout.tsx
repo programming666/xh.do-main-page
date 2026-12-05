@@ -146,6 +146,13 @@ export default async function LocaleLayout({
     >
       <head>
         {/*
+          Chrome tint for mobile browsers (iOS Safari / Android Chrome paint the
+          address bar and the pull-to-refresh area with it). Kept in sync with
+          the theme below and in ThemeProvider; the values mirror
+          `--background` in globals.css.
+        */}
+        <meta name="theme-color" content="#030712" />
+        {/*
           Apply the correct theme class before first paint. SSR always renders
           class="dark" (matching the provider's initial state), so without this
           script a light-mode / light-OS visitor would see a dark flash until
@@ -154,7 +161,9 @@ export default async function LocaleLayout({
         */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var s=localStorage.getItem("xhdo-theme");var dark=true;if(s==="light"){dark=false}else if(s==="dark"){dark=true}else{dark=window.matchMedia("(prefers-color-scheme: dark)").matches}var d=document.documentElement;d.classList.toggle("dark",dark);d.style.colorScheme=dark?"dark":"light"}catch(e){}})();`,
+            // Only the class: `color-scheme` follows it from globals.css
+            // (`html` / `html.dark`), so the boot pass stays a single mutation.
+            __html: `(function(){try{var s=localStorage.getItem("xhdo-theme");var dark=true;if(s==="light"){dark=false}else if(s==="dark"){dark=true}else{dark=window.matchMedia("(prefers-color-scheme: dark)").matches}document.documentElement.classList.toggle("dark",dark);var m=document.querySelector('meta[name="theme-color"]');if(m){m.setAttribute("content",dark?"#030712":"#f4f8ff")}}catch(e){}})();`,
           }}
         />
         {/* This is supposed to be in the head. ES module boundary. */}

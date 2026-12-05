@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import { Link, usePathname } from "@/i18n/navigation";
@@ -24,17 +24,31 @@ export function SiteChrome({ children, appearance, heroMedia, siteName, logoUrl,
   const pathname = usePathname();
   const t = useTranslations("hero");
   const { resolvedTheme } = useTheme();
-  const [palette, setPalette] = useState<MediaPalette | null>(null);
+  // Sampled palettes are cached *per theme*. Keeping only "the last sample"
+  // made every toggle briefly fall back to the admin-configured manual colours
+  // (`palette.theme !== resolvedTheme` → adaptive = null) and then jump back
+  // once the new slide was sampled — two colour jumps per tap, which is what
+  // read as flicker on mobile, where sampling is slowest.
+  const [palettes, setPalettes] = useState<{
+    light: MediaPalette | null;
+    dark: MediaPalette | null;
+  }>({ light: null, dark: null });
+  const handlePaletteChange = useCallback(
+    (palette: MediaPalette | null, theme: "light" | "dark") => {
+      setPalettes((prev) => (prev[theme] === palette ? prev : { ...prev, [theme]: palette }));
+    },
+    [],
+  );
   // Admin surfaces bring their own chrome (AdminShell, or the auth shell on
   // /admin/login and /admin/2fa): no editorial wrapper, no hero backdrop.
   if (pathname.startsWith("/admin")) {
     return <>{children}</>;
   }
   const useHero = appearance.backgroundSource === "hero" && appearance.mediaVisible;
-  const adaptive = useHero && appearance.autoColors && palette?.theme === resolvedTheme ? palette : null;
+  const adaptive = useHero && appearance.autoColors ? palettes[resolvedTheme] : null;
   const style = Object.fromEntries((["light", "dark"] as const).flatMap((mode) => {
     const theme = appearance[mode];
-    const colors = adaptive?.theme === mode ? adaptive : theme;
+    const colors = (useHero && appearance.autoColors ? palettes[mode] : null) ?? theme;
     return [
       [`--ed-${mode}-bg`, colors.background],
       [`--ed-${mode}-fg`, colors.foreground],
@@ -46,7 +60,7 @@ export function SiteChrome({ children, appearance, heroMedia, siteName, logoUrl,
   return <div id="top" className="editorial" style={style} data-width={appearance.width} data-density={appearance.density}
     data-backdrop={useHero ? "hero" : "custom"} data-palette={adaptive ? "sampled" : "manual"}>
     {useHero ? <div className="editorial-hero-backdrop" aria-hidden="true">
-      <TechBackground {...heroMedia} presentation="page" adaptiveColors={appearance.autoColors} onPaletteChange={setPalette} />
+      <TechBackground {...heroMedia} presentation="page" adaptiveColors={appearance.autoColors} onPaletteChange={handlePaletteChange} />
       <div className="editorial-hero-wash" style={{ opacity: heroMedia.overlayOpacity / 100 }} />
     </div> : <div className="editorial-backdrop" aria-hidden="true" />}
     <div className="editorial-shell">
